@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Curatorial Presentations</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: black;
+        overflow: hidden;
+        font-family: "Arial Narrow", Arial, sans-serif;
+      }
+
+      .stage {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      canvas {
+        display: block;
+      }
+
+      button {
+        position: fixed;
+        left: 50%;
+        bottom: 32px;
+        transform: translateX(-50%);
+        padding: 12px 28px;
+        font-size: 18px;
+        font-weight: 700;
+        border: none;
+        border-radius: 50px;
+        background: #e2c46f;
+        color: black;
+        cursor: pointer;
+        font-family: "Arial Narrow", Arial, sans-serif;
+      }
+
+      button:hover {
+        background: #efd98a;
+      }
+
+      button:disabled {
+        background: #aaa;
+        color: #333;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <canvas id="pizzaCanvas"></canvas>
+    </div>
+
+    <button id="spinBtn">Have a slice!</button>
+
+    <script>
+      const canvas = document.getElementById("pizzaCanvas");
+      const ctx = canvas.getContext("2d");
+      const spinBtn = document.getElementById("spinBtn");
+
+      let W = 0,
+        H = 0;
+      let centerX = 0,
+        centerY = 0;
+      let radius = 0;
+
+      const segments = [
+        "Miss Margey Rita",
+        "Dominoes",
+        "D'Papa",
+        "CPB Cheesy Pizza Bureau",
+        "Bagel Bites",
+        "Slice of Life",
+        "D'Johns",
+        "Virginia is for MeatLovers",
+      ];
+
+      const segmentAngle = (2 * Math.PI) / segments.length;
+      let currentRotation = 0;
+
+      let available = [...Array(segments.length).keys()];
+      const taken = new Set();
+
+      let extractingIndex = null;
+      let extractingProgress = 0;
+
+      const BASE_STROKE = 2;
+      const CRUST_OFFSET = 18;
+
+      const COLOR_CHEESE = "#d9b25f";
+      const COLOR_CRUST = "#8b5a2b";
+      const COLOR_PEPPERONI = "#9b2f2f";
+      const COLOR_STROKE = "#000";
+
+      const PEPPERONI_PER_SLICE = 5;
+      const PEPPERONI_RADIUS = 15;
+
+      const LETTER_SPACING = 2.5;
+
+      function labelFontSize() {
+        return Math.max(14, radius * 0.065);
+      }
+
+      let pepperonis = [];
+
+      function generatePepperonis() {
+        pepperonis = [];
+        const MIN_R = radius * 0.38;
+        const MAX_R = radius - CRUST_OFFSET - PEPPERONI_RADIUS - 8;
+
+        for (let i = 0; i < segments.length; i++) {
+          for (let j = 0; j < PEPPERONI_PER_SLICE; j++) {
+            pepperonis.push({
+              slice: i,
+              a: (Math.random() * 0.7 + 0.15) * segmentAngle,
+              r: MIN_R + Math.random() * (MAX_R - MIN_R),
+            });
+          }
+        }
+      }
+
+      function resize() {
+        const dpr = Math.max(1, window.devicePixelRatio || 1);
+        W = window.innerWidth;
+        H = window.innerHeight;
+
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+        canvas.style.width = W + "px";
+        canvas.style.height = H + "px";
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        centerX = W / 2;
+        centerY = H / 2;
+        radius = Math.min(W, H) * 0.32;
+
+        generatePepperonis();
+        drawPizza();
+      }
+
+      window.addEventListener("resize", resize);
+
+      function easeOutQuart(t) {
+        return 1 - Math.pow(1 - t, 4);
+      }
+
+      function slicePull(i, startAngle, endAngle) {
+        const midAngle = (startAngle + endAngle) / 2;
+        const p = extractingIndex === i ? extractingProgress : 0;
+
+        const pull =
+          Math.min(
+            0.55 * radius,
+            Math.max(0, W / 2 - radius - 24),
+            Math.max(0, H / 2 - radius - 24)
+          ) * easeOutQuart(p);
+
+        return {
+          dx: pull * Math.cos(midAngle),
+          dy: pull * Math.sin(midAngle),
+        };
+      }
+
+      function drawPizza() {
+        ctx.clearRect(0, 0, W, H);
+
+        /* outer circle */
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = COLOR_STROKE;
+        ctx.lineWidth = BASE_STROKE;
+        ctx.stroke();
+
+        for (let i = 0; i < segments.length; i++) {
+          if (taken.has(i)) continue;
+
+          const startAngle = currentRotation + i * segmentAngle;
+          const endAngle = startAngle + segmentAngle;
+
+          const { dx, dy } = slicePull(i, startAngle, endAngle);
+
+          ctx.save();
+          ctx.translate(dx, dy);
+
+          /* CHEESE */
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.arc(centerX, centerY, radius - CRUST_OFFSET, startAngle, endAngle);
+          ctx.closePath();
+          ctx.fillStyle = COLOR_CHEESE;
+          ctx.fill();
+
+          /* CRUST */
+          ctx.beginPath();
+          ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+          ctx.arc(centerX, centerY, radius - CRUST_OFFSET, endAngle, startAngle, true);
+          ctx.closePath();
+          ctx.fillStyle = COLOR_CRUST;
+          ctx.fill();
+
+          /* PEPPERONI */
+          for (const pep of pepperonis) {
+            if (pep.slice !== i) continue;
+            const a = startAngle + pep.a;
+            const x = centerX + pep.r * Math.cos(a);
+            const y = centerY + pep.r * Math.sin(a);
+
+            ctx.beginPath();
+            ctx.arc(x, y, PEPPERONI_RADIUS, 0, Math.PI * 2);
+            ctx.fillStyle = COLOR_PEPPERONI;
+            ctx.fill();
+            ctx.strokeStyle = COLOR_STROKE;
+            ctx.lineWidth = BASE_STROKE;
+            ctx.stroke();
+          }
+
+          /* SLICE CUTS */
+          ctx.strokeStyle = COLOR_STROKE;
+          ctx.lineWidth = BASE_STROKE;
+
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.lineTo(centerX + radius * Math.cos(startAngle), centerY + radius * Math.sin(startAngle));
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.lineTo(centerX + radius * Math.cos(endAngle), centerY + radius * Math.sin(endAngle));
+          ctx.stroke();
+
+          ctx.restore();
+        }
+
+        /* LABELS (now also translated during extraction) */
+        for (let i = 0; i < segments.length; i++) {
+          if (taken.has(i)) continue;
+
+          const startAngle = currentRotation + i * segmentAngle;
+          const endAngle = startAngle + segmentAngle;
+
+          const { dx, dy } = slicePull(i, startAngle, endAngle);
+
+          ctx.save();
+          ctx.translate(dx, dy);
+          drawCurvedLabel(segments[i], startAngle, endAngle);
+          ctx.restore();
+        }
+      }
+
+      function drawCurvedLabel(text, startAngle, endAngle) {
+        const arcMid = (startAngle + endAngle) / 2;
+        const labelRadius = radius * 1.12;
+
+        const fontSize = labelFontSize();
+        ctx.font = `700 ${fontSize}px "Arial Narrow", Arial, sans-serif`;
+        ctx.fillStyle = "white";
+
+        const chars = [...text];
+        const widths = chars.map((c) => ctx.measureText(c).width);
+        const total =
+          widths.reduce((a, b) => a + b, 0) +
+          LETTER_SPACING * (chars.length - 1);
+
+        const span = Math.min(
+          total / labelRadius,
+          (endAngle - startAngle) * 0.92
+        );
+
+        const start = arcMid - span / 2;
+        let acc = 0;
+
+        for (let i = 0; i < chars.length; i++) {
+          const a = start + ((acc + widths[i] / 2) / total) * span;
+          const x = centerX + labelRadius * Math.cos(a);
+          const y = centerY + labelRadius * Math.sin(a);
+
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(a + Math.PI / 2);
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(chars[i], 0, 0);
+          ctx.restore();
+
+          acc += widths[i] + LETTER_SPACING;
+        }
+      }
+
+      spinBtn.addEventListener("click", () => {
+        if (available.length === 0 || extractingIndex !== null) return;
+        spin();
+      });
+
+      function spin() {
+        spinBtn.disabled = true;
+
+        const chosen = available.splice(Math.floor(Math.random() * available.length), 1)[0];
+
+        const chosenMid = chosen * segmentAngle + segmentAngle / 2;
+        const finalAngle = -Math.PI / 2 - chosenMid;
+
+        const target =
+          currentRotation +
+          5 * 2 * Math.PI +
+          ((finalAngle - currentRotation) % (2 * Math.PI));
+
+        const start = performance.now();
+        const initial = currentRotation;
+        const delta = target - initial;
+
+        function animate(t) {
+          const p = Math.min(1, (t - start) / 2600);
+          currentRotation = initial + (1 - Math.pow(1 - p, 3)) * delta;
+          drawPizza();
+          if (p < 1) requestAnimationFrame(animate);
+          else extract(chosen);
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      function extract(i) {
+        extractingIndex = i;
+        extractingProgress = 0;
+        const start = performance.now();
+
+        function step(t) {
+          extractingProgress = Math.min(1, (t - start) / 650);
+          drawPizza();
+          if (extractingProgress < 1) requestAnimationFrame(step);
+          else {
+            taken.add(i);
+            extractingIndex = null;
+            drawPizza();
+            spinBtn.disabled = available.length === 0;
+            if (!spinBtn.disabled) spinBtn.disabled = false;
+          }
+        }
+        requestAnimationFrame(step);
+      }
+
+      resize();
+    </script>
+  </body>
+</html>
