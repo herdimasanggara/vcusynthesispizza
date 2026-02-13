@@ -111,7 +111,7 @@
       const eaterByTeam = {
         "Miss Margey Rita": "Luiza",
         "Bagel Bites": "Luiza",
-        "Dominoes": "HH",
+        Dominoes: "HH",
         "Slice of Life": "HH",
         "D’Papa": "Herdimas",
         "D’Johns": "Herdimas",
@@ -168,27 +168,15 @@
         const primaryBand = [];
         const secondaryBand = [];
 
-        const axis = (total - 1) / 2;
-
         Object.values(clusterMap).forEach((cluster) => {
-          const ordered = [...cluster].sort((a, b) => {
-            const da = Math.abs(a - axis);
-            const db = Math.abs(b - axis);
-            return db - da;
-          });
+          const shuffledCluster = shuffle([...cluster]);
 
-          primaryBand.push(ordered[0]);
-          secondaryBand.push(ordered[1]);
+          primaryBand.push(shuffledCluster[0]);
+          secondaryBand.push(shuffledCluster[1]);
         });
 
         shuffle(primaryBand);
         shuffle(secondaryBand);
-
-        secondaryBand.sort((a, b) => {
-          const da = Math.abs(a - axis);
-          const db = Math.abs(b - axis);
-          return da - db;
-        });
 
         return [...primaryBand, ...secondaryBand];
       }
