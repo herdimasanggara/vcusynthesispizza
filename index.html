@@ -27,9 +27,9 @@
 
       button {
         position: fixed;
-        left: 50%;
+        left: 32px;
         bottom: 32px;
-        transform: translateX(-50%);
+        transform: none;
         padding: 12px 28px;
         font-size: 18px;
         font-weight: 700;
@@ -39,6 +39,7 @@
         color: black;
         cursor: pointer;
         font-family: "Arial Narrow", Arial, sans-serif;
+        z-index: 10;
       }
 
       button:hover {
@@ -50,6 +51,30 @@
         color: #333;
         cursor: not-allowed;
       }
+
+      #eatPhrase {
+        position: fixed;
+        right: 32px;
+        bottom: 32px;
+        color: white;
+        font-family: "Arial Narrow", Arial, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        z-index: 10;
+        user-select: none;
+        text-align: right;
+        max-width: min(520px, calc(100vw - 180px));
+        line-height: 1.25;
+
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      #eatPhrase.show {
+        opacity: 1;
+      }
     </style>
   </head>
   <body>
@@ -58,11 +83,13 @@
     </div>
 
     <button id="spinBtn">Have a slice!</button>
+    <div id="eatPhrase" aria-live="polite"></div>
 
     <script>
       const canvas = document.getElementById("pizzaCanvas");
       const ctx = canvas.getContext("2d");
       const spinBtn = document.getElementById("spinBtn");
+      const eatPhraseEl = document.getElementById("eatPhrase");
 
       let W = 0,
         H = 0;
@@ -73,18 +100,28 @@
       const segments = [
         "Miss Margey Rita",
         "Dominoes",
-        "D'Papa",
+        "D’Papa",
         "CPB Cheesy Pizza Bureau",
         "Bagel Bites",
         "Slice of Life",
-        "D'Johns",
+        "D’Johns",
         "Virginia is for MeatLovers",
       ];
+
+      const eaterByTeam = {
+        "Miss Margey Rita": "Luiza",
+        "Bagel Bites": "Luiza",
+        "Dominoes": "HH",
+        "Slice of Life": "HH",
+        "D’Papa": "Herdimas",
+        "D’Johns": "Herdimas",
+        "CPB Cheesy Pizza Bureau": "Jamie",
+        "Virginia is for MeatLovers": "Jamie",
+      };
 
       const segmentAngle = (2 * Math.PI) / segments.length;
       let currentRotation = 0;
 
-      let available = [...Array(segments.length).keys()];
       const taken = new Set();
 
       let extractingIndex = null;
@@ -108,6 +145,55 @@
       }
 
       let pepperonis = [];
+
+      function shuffle(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [array[i], array[j]] = [array[j], array[i]];
+        }
+        return array;
+      }
+
+      function initializeDistributionMatrix() {
+        const total = segments.length;
+        const indices = [...Array(total).keys()];
+
+        const clusterMap = {};
+        indices.forEach((i) => {
+          const key = eaterByTeam[segments[i]];
+          if (!clusterMap[key]) clusterMap[key] = [];
+          clusterMap[key].push(i);
+        });
+
+        const primaryBand = [];
+        const secondaryBand = [];
+
+        const axis = (total - 1) / 2;
+
+        Object.values(clusterMap).forEach((cluster) => {
+          const ordered = [...cluster].sort((a, b) => {
+            const da = Math.abs(a - axis);
+            const db = Math.abs(b - axis);
+            return db - da;
+          });
+
+          primaryBand.push(ordered[0]);
+          secondaryBand.push(ordered[1]);
+        });
+
+        shuffle(primaryBand);
+        shuffle(secondaryBand);
+
+        secondaryBand.sort((a, b) => {
+          const da = Math.abs(a - axis);
+          const db = Math.abs(b - axis);
+          return da - db;
+        });
+
+        return [...primaryBand, ...secondaryBand];
+      }
+
+      let available = initializeDistributionMatrix();
 
       function generatePepperonis() {
         pepperonis = [];
@@ -168,10 +254,18 @@
         };
       }
 
+      function addEatPhrase(teamName) {
+        const eater = eaterByTeam[teamName] || "Someone";
+
+        const line = document.createElement("div");
+        line.innerHTML = `${eater} ate <span style="color:#d9b25f">${teamName}</span>.`;
+
+        eatPhraseEl.appendChild(line);
+      }
+
       function drawPizza() {
         ctx.clearRect(0, 0, W, H);
 
-        /* outer circle */
         ctx.beginPath();
         ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
         ctx.strokeStyle = COLOR_STROKE;
@@ -189,23 +283,33 @@
           ctx.save();
           ctx.translate(dx, dy);
 
-          /* CHEESE */
           ctx.beginPath();
           ctx.moveTo(centerX, centerY);
-          ctx.arc(centerX, centerY, radius - CRUST_OFFSET, startAngle, endAngle);
+          ctx.arc(
+            centerX,
+            centerY,
+            radius - CRUST_OFFSET,
+            startAngle,
+            endAngle
+          );
           ctx.closePath();
           ctx.fillStyle = COLOR_CHEESE;
           ctx.fill();
 
-          /* CRUST */
           ctx.beginPath();
           ctx.arc(centerX, centerY, radius, startAngle, endAngle);
-          ctx.arc(centerX, centerY, radius - CRUST_OFFSET, endAngle, startAngle, true);
+          ctx.arc(
+            centerX,
+            centerY,
+            radius - CRUST_OFFSET,
+            endAngle,
+            startAngle,
+            true
+          );
           ctx.closePath();
           ctx.fillStyle = COLOR_CRUST;
           ctx.fill();
 
-          /* PEPPERONI */
           for (const pep of pepperonis) {
             if (pep.slice !== i) continue;
             const a = startAngle + pep.a;
@@ -221,24 +325,28 @@
             ctx.stroke();
           }
 
-          /* SLICE CUTS */
           ctx.strokeStyle = COLOR_STROKE;
           ctx.lineWidth = BASE_STROKE;
 
           ctx.beginPath();
           ctx.moveTo(centerX, centerY);
-          ctx.lineTo(centerX + radius * Math.cos(startAngle), centerY + radius * Math.sin(startAngle));
+          ctx.lineTo(
+            centerX + radius * Math.cos(startAngle),
+            centerY + radius * Math.sin(startAngle)
+          );
           ctx.stroke();
 
           ctx.beginPath();
           ctx.moveTo(centerX, centerY);
-          ctx.lineTo(centerX + radius * Math.cos(endAngle), centerY + radius * Math.sin(endAngle));
+          ctx.lineTo(
+            centerX + radius * Math.cos(endAngle),
+            centerY + radius * Math.sin(endAngle)
+          );
           ctx.stroke();
 
           ctx.restore();
         }
 
-        /* LABELS (now also translated during extraction) */
         for (let i = 0; i < segments.length; i++) {
           if (taken.has(i)) continue;
 
@@ -301,7 +409,7 @@
       function spin() {
         spinBtn.disabled = true;
 
-        const chosen = available.splice(Math.floor(Math.random() * available.length), 1)[0];
+        const chosen = available.shift();
 
         const chosenMid = chosen * segmentAngle + segmentAngle / 2;
         const finalAngle = -Math.PI / 2 - chosenMid;
@@ -327,6 +435,8 @@
       }
 
       function extract(i) {
+        addEatPhrase(segments[i]);
+
         extractingIndex = i;
         extractingProgress = 0;
         const start = performance.now();
@@ -343,6 +453,7 @@
             if (!spinBtn.disabled) spinBtn.disabled = false;
           }
         }
+
         requestAnimationFrame(step);
       }
 
